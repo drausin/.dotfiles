@@ -4,6 +4,10 @@ alias vim="nvim"
 alias clean-ssh='export SSH_AUTH_SOCK=$(ls -t /tmp/ssh-**/* | head -1)'
 alias claude="CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 claude --dangerously-skip-permissions --add-dir $HOME/git/genesistherapeutics"
 
+# Antigravity CLI (agy) -> Vertex AI via ADC. The quota project comes from the
+# ADC file's quota_project_id, so this works unchanged on every g4 VM.
+export AGY_ADC_AUTH=true
+
 # >>> conda initialize >>>
 __conda_setup="$('/usr/local/lib/miniconda3/bin/conda' 'shell.zsh' 'hook' 2>/dev/null)"
 if [ $? -eq 0 ]; then

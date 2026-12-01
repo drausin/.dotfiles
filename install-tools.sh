@@ -105,6 +105,12 @@ LAZYGIT_VERSION="0.60.0"
 NODE_VERSION="22.14.0"
 NEOVIM_VERSION="0.11.6"
 TREESITTER_VERSION="0.24.7"
+CODEX_VERSION="0.171.0"
+# agy self-updates after install, so this pin is only the bootstrap version.
+# The VM egress proxy blocks the release manifest server, so pin the GCS tarball.
+AGY_VERSION="1.5.15"
+AGY_URL="https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.15-5514532022517760/linux-x64/cli_linux_x64.tar.gz"
+AGY_SHA512="af3f0be58b8475940d79f9abea19e762ecc3d265ea9f56cff8dd805e27ba299b44a305a79504a7ffe6ebdfa29a294c56edc4caed1875990bfaf2fef1508ec8b0"
 
 # ---------------------------------------------------------------------------
 # glow — terminal markdown renderer
@@ -291,6 +297,36 @@ else
     PATH="$NODE_DIR/bin:$PATH" "$NODE_DIR/bin/npm" install -g --prefix "$NODE_DIR" pyright
     ln -sf "$NODE_DIR/bin/pyright-langserver" "$BIN_DIR/pyright-langserver"
     ln -sf "$NODE_DIR/bin/pyright"             "$BIN_DIR/pyright"
+fi
+
+# ---------------------------------------------------------------------------
+# codex — OpenAI Codex CLI (requires node; Vertex provider set up in deploy.sh)
+# ---------------------------------------------------------------------------
+echo "[codex]"
+if [[ "$(installed_version codex)" == "$CODEX_VERSION" ]]; then
+    echo "  Already at v${CODEX_VERSION}, skipping."
+else
+    echo "  Installing @openai/codex@${CODEX_VERSION} via npm ..."
+    PATH="$NODE_DIR/bin:$PATH" "$NODE_DIR/bin/npm" install -g --prefix "$NODE_DIR" "@openai/codex@${CODEX_VERSION}"
+    ln -sf "$NODE_DIR/bin/codex" "$BIN_DIR/codex"
+fi
+
+# ---------------------------------------------------------------------------
+# agy — Google Antigravity CLI (Vertex via AGY_ADC_AUTH in .bashrc/.zshrc.linux)
+# ---------------------------------------------------------------------------
+echo "[agy]"
+if [[ -x "$BIN_DIR/agy" ]]; then
+    echo "  Already installed (self-updates), skipping."
+elif [[ "$ARCH" != "x86_64" ]]; then
+    echo "  Pinned build is linux-x64 only; install manually:"
+    echo "    curl -fsSL https://antigravity.google/cli/install.sh | bash"
+else
+    echo "  Downloading agy v${AGY_VERSION} ..."
+    curl -fsSL "$AGY_URL" -o "$TMP_DIR/agy.tar.gz"
+    echo "${AGY_SHA512}  $TMP_DIR/agy.tar.gz" | sha512sum -c --quiet
+    tar xzf "$TMP_DIR/agy.tar.gz" -C "$TMP_DIR" antigravity
+    cp "$TMP_DIR/antigravity" "$BIN_DIR/agy"
+    chmod +x "$BIN_DIR/agy"
 fi
 
 # ---------------------------------------------------------------------------

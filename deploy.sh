@@ -157,6 +157,30 @@ if [[ -n "$GH_PATH" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 9. Codex -> Vertex AI (Linux VMs; uses the VM's gcloud project + ADC)
+# ---------------------------------------------------------------------------
+# ~/.codex/config.toml is rewritten by codex itself (plugins, trusted dirs), so
+# it isn't symlinked; just make sure the gcp provider block sits at its top.
+if [[ "$OS" == "Linux" ]]; then
+    echo ""
+    echo "=== Configuring Codex for Vertex AI ==="
+    CODEX_CONFIG="$HOME/.codex/config.toml"
+    GCP_PROJECT="$(gcloud config get project 2>/dev/null || true)"
+    mkdir -p "$(dirname "$CODEX_CONFIG")"
+    touch "$CODEX_CONFIG"
+    if grep -q '^model_provider' "$CODEX_CONFIG"; then
+        echo "  model_provider already set in $CODEX_CONFIG, leaving it."
+    elif [[ -z "$GCP_PROJECT" ]]; then
+        echo "  no gcloud project configured; skipping."
+    else
+        printf 'model_provider = "gcp"\n\n[model_providers.gcp]\nproject_id = "%s"\nlocation = "global"\n\n' "$GCP_PROJECT" \
+            | cat - "$CODEX_CONFIG" > "$CODEX_CONFIG.new"
+        mv "$CODEX_CONFIG.new" "$CODEX_CONFIG"
+        echo "  set gcp provider (project $GCP_PROJECT) in $CODEX_CONFIG"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Done
 # ---------------------------------------------------------------------------
 echo ""

@@ -7,7 +7,7 @@ cd .dotfiles
 ```
 
 `deploy.sh` will:
-1. Install CLI tools (neovim, tree-sitter, bat, delta, fzf, ripgrep, fd, lazygit, etc.) to `~/.local/bin/`
+1. Install CLI tools (neovim, tree-sitter, bat, delta, fzf, ripgrep, fd, lazygit, codex, agy, etc.) to `~/.local/bin/`
 2. Install Oh My Zsh
 3. Symlink dotfiles to `$HOME`
 4. Set up Neovim with lazy.nvim
