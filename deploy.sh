@@ -173,7 +173,7 @@ if [[ "$OS" == "Linux" ]]; then
     elif [[ -z "$GCP_PROJECT" ]]; then
         echo "  no gcloud project configured; skipping."
     else
-        printf 'model_provider = "gcp"\n\n[model_providers.gcp]\nproject_id = "%s"\nlocation = "global"\n\n' "$GCP_PROJECT" \
+        printf 'model = "gpt-6.2-astra"\nmodel_provider = "gcp"\nmodel_reasoning_effort = "high"\n\n[model_providers.gcp]\nproject_id = "%s"\nlocation = "global"\n\n' "$GCP_PROJECT" \
             | cat - "$CODEX_CONFIG" > "$CODEX_CONFIG.new"
         mv "$CODEX_CONFIG.new" "$CODEX_CONFIG"
         echo "  set gcp provider (project $GCP_PROJECT) in $CODEX_CONFIG"
