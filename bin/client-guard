@@ -28,6 +28,7 @@ output into a direct-API session, or a GUI app (Claude.app, ChatGPT.app) opening
 a client repo.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -70,6 +71,42 @@ USER_FACING_TOOLS = {
     "TaskGet",
     "ExitPlanMode",
 }
+
+# Vetted dispatchers: scripts that run partner work on the partner's own VM, with the partner's
+# own Vertex-routed agent, and report back only exit codes and fixed status lines. A Bash call
+# that runs one of them, and nothing else, may name partners. Arguments are limited to plain
+# flags, so nothing can be chained on (no ; | & $ ` > < quotes or newlines). Each script is
+# pinned to the sha256 of a version drausin reviewed: if the file changes, the exception stops
+# applying until he approves the new hash here.
+VETTED_DISPATCHERS = {
+    # weekly_rollover.py from logbooks personal/drausin/scripts, approved 2026-12-07.
+    "personal/drausin/scripts/weekly_rollover.py": {
+        "5f53db165cac8fa64f649bb76ccfec3823da5866dbc29e9565c26f56d77be7df",
+    },
+}
+VETTED_COMMAND = re.compile(
+    r"^(?:cd (?P<cd>[\w./~-]+) && )?"
+    r"(?P<script>[\w./~-]*personal/drausin/scripts/weekly_rollover\.py)"
+    r"(?: --?[\w-]+(?:=[\w.,:-]+)?| [\w.,:-]+)*$"
+)
+
+
+def vetted_dispatch(command, cwd):
+    """True if command only runs a vetted dispatcher whose file matches an approved hash."""
+    m = VETTED_COMMAND.match(command.strip())
+    if not m:
+        return False
+    base = os.path.expanduser(m.group("cd") or cwd or ".")
+    path = os.path.realpath(os.path.join(base, os.path.expanduser(m.group("script"))))
+    for suffix, hashes in VETTED_DISPATCHERS.items():
+        if path.endswith("/" + suffix):
+            try:
+                with open(path, "rb") as f:
+                    return hashlib.sha256(f.read()).hexdigest() in hashes
+            except OSError:
+                return False
+    return False
+
 
 VERTEX_CODEX_HOME = os.path.realpath(os.path.expanduser("~/.codex-vertex"))
 
@@ -127,6 +164,10 @@ def guard(agent):
     tool = event.get("tool_name") or ""
     tool_input = event.get("tool_input") or {}
     if agent == "claude" and tool in USER_FACING_TOOLS:
+        sys.exit(0)
+
+    if (agent == "claude" and tool == "Bash" and isinstance(tool_input, dict)
+            and vetted_dispatch(tool_input.get("command") or "", event.get("cwd"))):
         sys.exit(0)
 
     texts = [event.get("cwd") or ""]
