@@ -81,3 +81,10 @@ fi
 _os_config="$HOME/.bashrc.$(uname -s | tr 'A-Z' 'a-z')"
 [[ -f "$_os_config" ]] && source "$_os_config"
 unset _os_config
+
+# ~/.local/bin holds user-installed CLIs (claude, codex, rex, uv, ...).
+# .zshrc puts it on PATH; do the same for bash without adding it twice.
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
