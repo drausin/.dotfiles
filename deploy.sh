@@ -94,6 +94,18 @@ ln -s "$source" "$target"
 echo "  linked CLAUDE.md -> $source"
 
 # ---------------------------------------------------------------------------
+# 6a. Rex terminal multiplexer config (key bindings migrated from .tmux.conf)
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== Setting up Rex ==="
+mkdir -p ~/.config/rex
+target="$HOME/.config/rex/init.lua"
+source="$DOTFILES_DIR/.config/rex/init.lua"
+[[ -e "$target" || -L "$target" ]] && rm -f "$target"
+ln -s "$source" "$target"
+echo "  linked rex/init.lua -> $source"
+
+# ---------------------------------------------------------------------------
 # 7. Persistent SSH agent (Linux only — macOS has a built-in agent via launchd)
 # ---------------------------------------------------------------------------
 if [[ "$OS" == "Linux" ]]; then
