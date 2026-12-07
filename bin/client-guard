@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Keep partner (client) IP on that client's Vertex AI project.
+
+Gilead and Incyte work runs on GCP VMs whose agents use Vertex AI-hosted models.
+Agents on the laptop normally reach Anthropic and OpenAI directly. This script
+stops a laptop session from touching a client's data unless that session is
+itself running on the client's Vertex project.
+
+Modes:
+  client-guard --project-for PATH
+      Print the client's GCP project for PATH (nothing if PATH isn't client
+      work). The claude/codex wrappers in .zshrc.darwin use it to start on
+      Vertex inside client directories. Exits 3 if PATH matches more than one
+      client.
+
+  client-guard --agent claude|codex
+      PreToolUse hook for Claude Code (~/.claude/settings.json) and Codex
+      (hooks.json in each CODEX_HOME). Reads the hook event JSON on stdin. It
+      denies the tool call when the call (or the session's cwd) references a
+      client, unless the session runs on that client's Vertex project.
+
+A session's Vertex project:
+  claude  CLAUDE_CODE_USE_VERTEX=1 plus ANTHROPIC_VERTEX_PROJECT_ID
+  codex   CODEX_HOME is ~/.codex-vertex (gcp provider) plus GOOGLE_CLOUD_PROJECT
+
+This guard catches agent tool calls only. It can't stop a person pasting client
+output into a direct-API session, or a GUI app (Claude.app, ChatGPT.app) opening
+a client repo.
+"""
+
+import json
+import os
+import re
+import sys
+
+# Text that marks a client, mapped to the GCP project hosting its models.
+# Matching is a case-insensitive substring search over paths and commands, so
+# it also catches repo names (logbooks-gilead), ssh/Rex host aliases
+# (g4-gilead), program codes (gild3, incy5), buckets and gcloud projects.
+CLIENTS = {
+    "genesis-gilead": re.compile(r"gilead|gild[0-9]", re.I),
+    "genesis-incyte": re.compile(r"incyte|incy[0-9]", re.I),
+}
+# g4-96-1 is the literal hostname of both the Gilead and the Incyte VM.
+AMBIGUOUS = re.compile(r"g4-96-1", re.I)
+
+# Claude Code tools whose path-like fields are the only thing to check. File
+# contents being written aren't checked, only where they go.
+PATH_FIELDS = {
+    "Bash": ["command"],
+    "Read": ["file_path"],
+    "Write": ["file_path"],
+    "Edit": ["file_path"],
+    "MultiEdit": ["file_path"],
+    "NotebookEdit": ["notebook_path"],
+    "Grep": ["path", "glob"],
+    "Glob": ["path", "pattern"],
+    "LS": ["path"],
+}
+
+VERTEX_CODEX_HOME = os.path.realpath(os.path.expanduser("~/.codex-vertex"))
+
+
+def clients_in(text):
+    """Return the set of client projects that text refers to."""
+    if not text:
+        return set()
+    found = {p for p, rx in CLIENTS.items() if rx.search(text)}
+    if AMBIGUOUS.search(text):
+        found |= set(CLIENTS)
+    return found
+
+
+def strings(value):
+    """Yield every string inside a JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings(v)
+
+
+def session_project(agent):
+    """The Vertex project this agent session runs on, or None if direct."""
+    env = os.environ
+    if agent == "claude":
+        if env.get("CLAUDE_CODE_USE_VERTEX", "").lower() in ("1", "true", "yes"):
+            return env.get("ANTHROPIC_VERTEX_PROJECT_ID") or None
+        return None
+    if agent == "codex":
+        home = env.get("CODEX_HOME")
+        if home and os.path.realpath(os.path.expanduser(home)) == VERTEX_CODEX_HOME:
+            return env.get("GOOGLE_CLOUD_PROJECT") or None
+        return None
+    return None
+
+
+def deny(agent, reason):
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }))
+    sys.exit(0)
+
+
+def guard(agent):
+    event = json.load(sys.stdin)
+    tool = event.get("tool_name") or ""
+    tool_input = event.get("tool_input") or {}
+
+    texts = [event.get("cwd") or ""]
+    fields = PATH_FIELDS.get(tool) if agent == "claude" else None
+    if fields and isinstance(tool_input, dict):
+        texts += [tool_input.get(f) or "" for f in fields]
+    else:
+        texts += list(strings(tool_input))
+
+    touched = set()
+    for t in texts:
+        if isinstance(t, str):
+            touched |= clients_in(t)
+    if not touched:
+        sys.exit(0)
+
+    mine = session_project(agent)
+    if mine and touched <= {mine}:
+        sys.exit(0)
+
+    names = ", ".join(sorted(touched))
+    if mine:
+        where = f"this session runs on Vertex project {mine}"
+    else:
+        where = "this session sends prompts directly to " + (
+            "Anthropic" if agent == "claude" else "OpenAI")
+    deny(agent, (
+        f"Blocked by client-guard: this {tool or 'tool'} call touches partner "
+        f"data for {names}, but {where}. Partner IP must stay on its own "
+        f"client's Vertex AI project. Don't retry or work around this. Tell the "
+        f"user to start {agent} from inside that client's directory, where the "
+        f"wrapper routes it to the client's Vertex project, or to run it on the "
+        f"client's VM."
+    ))
+
+
+def hook_command(agent):
+    # Fail closed: if the guard is missing or crashes, exit 2 blocks the call.
+    return f"/bin/sh -c '\"$HOME/.local/bin/client-guard\" --agent {agent} || exit 2'"
+
+
+def install_hook(path, agent):
+    """Add the guard as a PreToolUse hook to a Claude settings.json or a Codex
+    hooks.json, keeping everything else in the file. Running it again changes
+    nothing."""
+    path = os.path.expanduser(path)
+    data = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            data = json.load(f)
+    entries = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    cmd = hook_command(agent)
+    for entry in entries:
+        for h in entry.get("hooks", []):
+            if "client-guard" in h.get("command", ""):
+                if h["command"] == cmd:
+                    return f"{path}: already installed"
+                h["command"] = cmd
+                break
+        else:
+            continue
+        break
+    else:
+        entry = {"hooks": [{"type": "command", "command": cmd, "timeout": 10,
+                            "statusMessage": "Checking partner-data routing"}]}
+        if agent == "claude":
+            entry = {"matcher": "*", **entry}
+        entries.append(entry)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".client-guard.tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+    return f"{path}: installed"
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "--install-hooks":
+        print(install_hook("~/.claude/settings.json", "claude"))
+        for home in ("~/.codex", "~/.codex-vertex"):
+            print(install_hook(home + "/hooks.json", "codex"))
+        print("Codex asks before running a new hook: approve it with /hooks in "
+              "codex, once in a client directory and once outside one.")
+        return 0
+    if len(argv) == 3 and argv[1] == "--project-for":
+        found = clients_in(os.path.realpath(argv[2]))
+        if len(found) > 1:
+            print("client-guard: path matches more than one client: "
+                  + ", ".join(sorted(found)), file=sys.stderr)
+            return 3
+        if found:
+            print(found.pop())
+        return 0
+    if len(argv) == 3 and argv[1] == "--agent" and argv[2] in ("claude", "codex"):
+        guard(argv[2])
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

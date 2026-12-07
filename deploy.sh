@@ -106,6 +106,32 @@ ln -s "$source" "$target"
 echo "  linked rex/init.lua -> $source"
 
 # ---------------------------------------------------------------------------
+# 6b. Partner-data guard (macOS): client work goes only to that client's Vertex
+# ---------------------------------------------------------------------------
+# On the laptop, claude/codex normally reach Anthropic and OpenAI directly. The
+# wrappers in .zshrc.darwin route them to the client's Vertex project inside
+# Gilead/Incyte directories, and client-guard (a PreToolUse hook) blocks any
+# session that isn't on that project from touching the client's repos or VMs.
+# The VMs need none of this: they're Vertex-only.
+if [[ "$OS" == "Darwin" ]]; then
+    echo ""
+    echo "=== Setting up partner-data guard ==="
+    mkdir -p ~/.local/bin
+    ln -sf "$DOTFILES_DIR/bin/client-guard" ~/.local/bin/client-guard
+    echo "  linked client-guard -> $DOTFILES_DIR/bin/client-guard"
+    mkdir -p ~/.codex-vertex
+    if [[ ! -e ~/.codex-vertex/config.toml ]]; then
+        cp "$DOTFILES_DIR/codex-vertex/config.toml" ~/.codex-vertex/config.toml
+        echo "  seeded ~/.codex-vertex/config.toml (Codex on Vertex AI)"
+    fi
+    if command -v rex >/dev/null; then
+        CODEX_HOME="$HOME/.codex-vertex" rex skill setup --agent codex >/dev/null && \
+            echo "  installed Rex skill and hook into ~/.codex-vertex"
+    fi
+    ~/.local/bin/client-guard --install-hooks | sed 's/^/  /'
+fi
+
+# ---------------------------------------------------------------------------
 # 7. Persistent SSH agent (Linux only — macOS has a built-in agent via launchd)
 # ---------------------------------------------------------------------------
 if [[ "$OS" == "Linux" ]]; then

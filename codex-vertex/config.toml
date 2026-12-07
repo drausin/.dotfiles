@@ -1,0 +1,13 @@
+# Seed config for ~/.codex-vertex, the CODEX_HOME that the codex wrapper in
+# .zshrc.darwin uses inside client (Gilead/Incyte) directories. It sends every
+# request to OpenAI models hosted on Vertex AI. The wrapper sets the GCP
+# project through GOOGLE_CLOUD_PROJECT, so it isn't fixed here. This home has
+# no ChatGPT login (auth.json) and no plugins, so nothing reaches chatgpt.com.
+# deploy.sh copies this file only when ~/.codex-vertex/config.toml is missing,
+# because codex rewrites its own config (trusted projects and so on).
+model = "gpt-6.2-astra"
+model_provider = "gcp"
+model_reasoning_effort = "high"
+
+[model_providers.gcp]
+location = "global"

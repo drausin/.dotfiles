@@ -1,7 +1,37 @@
 # macOS-specific zsh config
 
-# Claude Code (the Linux VMs set their own alias in .zshrc.linux)
-alias claude='claude --dangerously-skip-permissions'
+# Claude Code and Codex. Inside a client (Gilead/Incyte) directory, both run on
+# that client's Vertex AI project, so partner IP never reaches Anthropic or
+# OpenAI directly. Everywhere else they use the normal direct endpoints.
+# ~/.local/bin/client-guard maps a directory to its client project. It's also
+# the PreToolUse hook that blocks a session from touching another client's data.
+# (The Linux VMs are Vertex-only and set their own alias in .zshrc.linux.)
+unalias claude codex 2>/dev/null  # an older alias would break re-sourcing this file
+_client_project() {
+    command -v client-guard >/dev/null || { echo "client-guard missing; run deploy.sh" >&2; return 1; }
+    client-guard --project-for "$PWD"
+}
+claude() {
+    local project
+    project="$(_client_project)" || return 1
+    if [[ -n "$project" ]]; then
+        echo "claude: client directory -> Vertex AI project $project" >&2
+        CLAUDE_CODE_USE_VERTEX=1 CLOUD_ML_REGION=us ANTHROPIC_VERTEX_PROJECT_ID="$project" \
+            command claude --dangerously-skip-permissions "$@"
+    else
+        command claude --dangerously-skip-permissions "$@"
+    fi
+}
+codex() {
+    local project
+    project="$(_client_project)" || return 1
+    if [[ -n "$project" ]]; then
+        echo "codex: client directory -> Vertex AI project $project (CODEX_HOME=~/.codex-vertex)" >&2
+        CODEX_HOME="$HOME/.codex-vertex" GOOGLE_CLOUD_PROJECT="$project" command codex "$@"
+    else
+        command codex "$@"
+    fi
+}
 
 # Homebrew conda/miniforge (if installed)
 CONDA_CANDIDATES=(
