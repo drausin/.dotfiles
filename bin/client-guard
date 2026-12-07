@@ -58,6 +58,19 @@ PATH_FIELDS = {
     "LS": ["path"],
 }
 
+# Tools that only talk to the user or track the session's own tasks. They read
+# no files, run nothing and reach no other model, so naming a client in them
+# moves no partner data. Everything else is still checked.
+USER_FACING_TOOLS = {
+    "AskUserQuestion",
+    "TodoWrite",
+    "TaskCreate",
+    "TaskUpdate",
+    "TaskList",
+    "TaskGet",
+    "ExitPlanMode",
+}
+
 VERTEX_CODEX_HOME = os.path.realpath(os.path.expanduser("~/.codex-vertex"))
 
 
@@ -113,6 +126,8 @@ def guard(agent):
     event = json.load(sys.stdin)
     tool = event.get("tool_name") or ""
     tool_input = event.get("tool_input") or {}
+    if agent == "claude" and tool in USER_FACING_TOOLS:
+        sys.exit(0)
 
     texts = [event.get("cwd") or ""]
     fields = PATH_FIELDS.get(tool) if agent == "claude" else None
