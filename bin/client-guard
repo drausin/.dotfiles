@@ -79,15 +79,20 @@ USER_FACING_TOOLS = {
 # pinned to the sha256 of a version drausin reviewed: if the file changes, the exception stops
 # applying until he approves the new hash here.
 VETTED_DISPATCHERS = {
-    # weekly_rollover.py from logbooks personal/drausin/scripts, approved 2026-12-07.
+    # weekly_rollover.py from logbooks personal/drausin/scripts, approved 2026-12-07 at lb#4207.
     "personal/drausin/scripts/weekly_rollover.py": {
-        "5f53db165cac8fa64f649bb76ccfec3823da5866dbc29e9565c26f56d77be7df",
+        "69186a4abcb45de8622e0582c175eda7c9aaed12657b17febe47d192282278d1",
+    },
+    # partner_agent.py from logbooks personal/drausin/scripts, approved 2026-12-07 at lb#4208:
+    # launch partner agents, send them messages, read a one-word status. Nothing else.
+    "personal/drausin/scripts/partner_agent.py": {
+        "508d4893ee927c17980890997f876daf844aef17281b4f73086a6f69495972e7",
     },
 }
 VETTED_COMMAND = re.compile(
     r"^(?:cd (?P<cd>[\w./~-]+) && )?"
-    r"(?P<script>[\w./~-]*personal/drausin/scripts/weekly_rollover\.py)"
-    r"(?: --?[\w-]+(?:=[\w.,:-]+)?| [\w.,:-]+)*$"
+    r"(?P<script>[\w./~-]*personal/drausin/scripts/(?:weekly_rollover|partner_agent)\.py)"
+    r"(?: --?[\w-]+(?:=[\w.,:-]+)?| [\w./~,:-]+)*$"
 )
 
 
