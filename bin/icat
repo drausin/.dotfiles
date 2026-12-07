@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Show images, PDFs and SVGs inline in a Rex terminal (kitty graphics protocol).
+
+Usage: icat [-w COLUMNS] [-p PAGES] FILE...
+
+  -w COLUMNS  width in terminal columns (default: fit the terminal)
+  -p PAGES    PDF pages to show, e.g. 1, 2-4 or all (default: 1)
+  --builtin   don't use timg even if it's installed
+
+Rex renders the kitty graphics protocol (not iTerm2's OSC 1337), in any pane, including panes
+on a remote host: the image is drawn on the screen of the Rex app you're viewing it in.
+
+If timg is installed (macOS: `brew install timg`, which includes PDF and SVG support), icat runs
+it in kitty mode. Otherwise icat converts the file to PNG itself with whatever is available:
+  PDF  pdftoppm (poppler), ImageMagick, or macOS sips
+  SVG  rsvg-convert, cairosvg, ImageMagick, or macOS qlmanage
+  else Pillow, ImageMagick, or macOS sips
+Only the Python standard library is needed for PNGs. Inside tmux, this needs
+`set -g allow-passthrough on` (tmux 3.3+).
+"""
+
+import argparse
+import base64
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def run(cmd: list[str]) -> bool:
+    return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def page_range(spec: str, path: Path) -> tuple[int, int]:
+    if spec == "all":
+        return 1, 10_000
+    first, _, last = spec.partition("-")
+    return int(first), int(last or first)
+
+
+def pdf_to_pngs(path: Path, pages: str, tmp: Path) -> list[Path]:
+    first, last = page_range(pages, path)
+    if shutil.which("pdftoppm"):
+        if run(["pdftoppm", "-png", "-r", "150", "-f", str(first), "-l", str(last),
+                str(path), str(tmp / "page")]):
+            return sorted(tmp.glob("page*.png"))
+    magick = shutil.which("magick") or shutil.which("convert")
+    if magick:
+        sel = f"[{first - 1}-{last - 1}]" if last < 10_000 else ""
+        if run([magick, "-density", "150", f"{path}{sel}", str(tmp / "page-%03d.png")]):
+            return sorted(tmp.glob("page-*.png"))
+    if shutil.which("sips") and first == 1:  # macOS; renders the first page only
+        out = tmp / "page.png"
+        if run(["sips", "-s", "format", "png", str(path), "--out", str(out)]):
+            return [out]
+    raise SystemExit(f"icat: can't render {path}: install poppler (pdftoppm) or timg")
+
+
+def svg_to_png(path: Path, tmp: Path) -> Path:
+    out = tmp / "image.png"
+    if shutil.which("rsvg-convert") and run(["rsvg-convert", "-z", "2", "-o", str(out), str(path)]):
+        return out
+    try:
+        import cairosvg  # type: ignore[import-not-found]
+
+        cairosvg.svg2png(url=str(path), write_to=str(out), scale=2)
+        return out
+    except ImportError:
+        pass
+    magick = shutil.which("magick") or shutil.which("convert")
+    if magick and run([magick, "-density", "192", str(path), str(out)]):
+        return out
+    if shutil.which("qlmanage") and run(["qlmanage", "-t", "-s", "1600", "-o", str(tmp), str(path)]):
+        made = list(tmp.glob(path.name + ".png"))
+        if made:
+            return made[0]
+    raise SystemExit(f"icat: can't render {path}: install librsvg (rsvg-convert) or timg")
+
+
+def other_to_png(path: Path, tmp: Path) -> Path:
+    out = tmp / "image.png"
+    try:
+        from PIL import Image
+
+        Image.open(path).save(out, format="PNG")
+        return out
+    except ImportError:
+        pass
+    except Exception:  # Pillow can't read it; try the others
+        pass
+    magick = shutil.which("magick") or shutil.which("convert")
+    if magick and run([magick, f"{path}[0]", str(out)]):
+        return out
+    if shutil.which("sips") and run(["sips", "-s", "format", "png", str(path), "--out", str(out)]):
+        return out
+    raise SystemExit(f"icat: can't convert {path} to PNG (install Pillow or timg)")
+
+
+def to_pngs(path: Path, pages: str, tmp: Path) -> list[Path]:
+    with path.open("rb") as f:
+        head = f.read(8)
+    if head.startswith(PNG_MAGIC):
+        return [path]
+    if head.startswith(b"%PDF"):
+        return pdf_to_pngs(path, pages, tmp)
+    if path.suffix.lower() in (".svg", ".svgz"):
+        return [svg_to_png(path, tmp)]
+    return [other_to_png(path, tmp)]
+
+
+def wrap(seq: str) -> str:
+    # tmux swallows unknown escapes unless they're wrapped for passthrough.
+    if os.environ.get("TMUX"):
+        return "\033Ptmux;" + seq.replace("\033", "\033\033") + "\033\\"
+    return seq
+
+
+def draw(data: bytes, columns: int) -> None:
+    b = base64.standard_b64encode(data).decode()
+    chunks = [b[i:i + 4096] for i in range(0, len(b), 4096)] or [""]
+    out = sys.stdout
+    for i, chunk in enumerate(chunks):
+        keys = f"f=100,a=T,c={columns}," if i == 0 else ""
+        more = 1 if i < len(chunks) - 1 else 0
+        out.write(wrap(f"\033_G{keys}m={more};{chunk}\033\\"))
+    out.write("\n")
+    out.flush()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Show images, PDFs and SVGs inline in a Rex terminal.")
+    ap.add_argument("-w", "--width", type=int, metavar="COLUMNS")
+    ap.add_argument("-p", "--pages", default="1", metavar="PAGES")
+    ap.add_argument("--builtin", action="store_true", help="don't use timg even if installed")
+    ap.add_argument("files", nargs="+", type=Path)
+    a = ap.parse_args()
+    if not sys.stdout.isatty():
+        print("icat: stdout isn't a terminal", file=sys.stderr)
+        return 2
+    columns = a.width or max(20, shutil.get_terminal_size((100, 40)).columns - 2)
+
+    timg = None if a.builtin else shutil.which("timg")
+    if timg:
+        cmd = [timg, "-pk", f"-g{columns}x10000"]
+        if any(f.suffix.lower() == ".pdf" for f in a.files) and a.pages != "all":
+            first, last = page_range(a.pages, a.files[0])
+            cmd += [f"--frame-offset={first - 1}", f"--frames={last - first + 1}"]
+        os.execv(timg, cmd + [str(f) for f in a.files])
+
+    for path in a.files:
+        if not path.exists():
+            print(f"icat: {path}: no such file", file=sys.stderr)
+            continue
+        if len(a.files) > 1:
+            print(path)
+        with tempfile.TemporaryDirectory() as d:
+            for png in to_pngs(path, a.pages, Path(d)):
+                draw(png.read_bytes(), columns)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

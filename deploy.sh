@@ -104,6 +104,10 @@ source="$DOTFILES_DIR/.config/rex/init.lua"
 [[ -e "$target" || -L "$target" ]] && rm -f "$target"
 ln -s "$source" "$target"
 echo "  linked rex/init.lua -> $source"
+# icat: show PNGs, PDFs and SVGs inline in Rex panes (kitty graphics protocol), on every machine.
+mkdir -p ~/.local/bin
+ln -sf "$DOTFILES_DIR/bin/icat" ~/.local/bin/icat
+echo "  linked icat -> $DOTFILES_DIR/bin/icat"
 
 # ---------------------------------------------------------------------------
 # 6b. Partner-data guard (macOS): client work goes only to that client's Vertex
