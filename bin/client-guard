@@ -83,10 +83,11 @@ VETTED_DISPATCHERS = {
     "personal/drausin/scripts/weekly_rollover.py": {
         "69186a4abcb45de8622e0582c175eda7c9aaed12657b17febe47d192282278d1",
     },
-    # partner_agent.py from logbooks personal/drausin/scripts, approved 2026-12-07 at lb#4208:
-    # launch partner agents, send them messages, read a one-word status. Nothing else.
+    # partner_agent.py from logbooks personal/drausin/scripts, approved 2026-12-07 at lb#4219 (adds dm-send/dm-read lb#4217, Codex Sol default lb#4218):
+    # launch partner agents, message them, read a one-word status; message and read the partner
+    # Dev Managers, whose definition forbids target names and SMILES (dm-read withholds SMILES).
     "personal/drausin/scripts/partner_agent.py": {
-        "508d4893ee927c17980890997f876daf844aef17281b4f73086a6f69495972e7",
+        "6eb82172293db138847a12b75ca5c7ff361578d32769bfcd45f589b7295e7210",
     },
 }
 VETTED_COMMAND = re.compile(
